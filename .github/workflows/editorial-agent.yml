@@ -1,4 +1,5 @@
 name: Verbo Vivo Editorial Agent
+run-name: Editorial / ${{ inputs.command }}
 
 on:
   workflow_dispatch:
@@ -13,6 +14,7 @@ on:
           - artigo
           - publicar
           - recover-artigo
+          - validate-only
           - inspect-lesson
           - test-image
           - email-audit

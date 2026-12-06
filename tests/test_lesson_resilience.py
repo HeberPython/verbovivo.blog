@@ -115,6 +115,26 @@ class LessonResilienceTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     operation(lesson)
 
+    def test_verified_lesson_reprocessing_never_calls_ocr(self):
+        lesson = lessons.LessonSummary(number=10, title='Test', year=2026, quarter=4)
+        with patch.object(lessons, 'existing_verified_lesson', return_value=lesson), \
+                patch.object(lessons, 'gemini_json_from_images') as ocr:
+            result = lessons.publish_lesson_from_message(SimpleNamespace(subject='Lição 10'))
+            self.assertIs(result, lesson)
+            ocr.assert_not_called()
+
+    def test_duplicate_editorial_identity_blocks_new_generation(self):
+        catalog = 'licoes/2026-t4-licao-10-a.html licoes/2026-t4-licao-10-b.html'
+        with patch.object(lessons, 'remote_text', return_value=catalog):
+            with self.assertRaisesRegex(RuntimeError, 'duplicada'):
+                lessons.existing_verified_lesson(2026, 4, 10)
+
+    def test_wrong_cycle_prevents_ocr(self):
+        with patch.object(lessons, 'gemini_json_from_images') as ocr:
+            with self.assertRaises(RuntimeError):
+                lessons.publish_lesson_from_message(SimpleNamespace(subject='Lição 10 1 trimestre 2027'))
+            ocr.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

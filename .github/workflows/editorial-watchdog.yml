@@ -1,0 +1,26 @@
+name: Independent editorial watchdog
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/5 * * * *'
+permissions:
+  contents: read
+  actions: read
+  issues: write
+concurrency:
+  group: verbo-vivo-editorial-watchdog
+  cancel-in-progress: false
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Detect outage and deduplicate incident notifications
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EDITORIAL_DISPATCH_TOKEN: ${{ secrets.EDITORIAL_DISPATCH_TOKEN }}
+        run: python automation/editorial_agent/scheduler_watchdog.py

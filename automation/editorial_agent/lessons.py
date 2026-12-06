@@ -834,6 +834,9 @@ def publish_lesson_from_message(message) -> LessonSummary:
     if number is None:
         raise RuntimeError("Assunto não contém número de lição válido.")
     year, quarter = active_lesson_cycle(subject)
+    existing = existing_verified_lesson(year, quarter, number)
+    if existing is not None:
+        return existing
     raw = gemini_json_from_images(message, number)
     lesson = lesson_from_data(raw, number)
     if lesson.number != number:
@@ -866,7 +869,32 @@ def verify_lesson_publication(lesson: LessonSummary) -> None:
     sitemap_xml = remote_text("sitemap.xml")
     if (
         f"Lição {lesson.number}" not in page_html
+        or escape(lesson.title) not in page_html
+        or f'name="lesson-year" content="{lesson.year}"' not in page_html
+        or f'name="lesson-quarter" content="{lesson.quarter}"' not in page_html
         or page_path not in index_html
-        or page_url not in sitemap_xml
+        or sitemap_xml.count(page_url) != 1
     ):
         raise RuntimeError(f"Publicação da Lição {lesson.number} não ficou visível no site.")
+
+
+def existing_verified_lesson(year: int, quarter: int, number: int) -> LessonSummary | None:
+    """Use the editorial identity before spending again, never a generated title."""
+    catalog = remote_text('licoes-escola-dominical.html')
+    sitemap = remote_text('sitemap.xml')
+    pattern = rf'licoes/({year}-t{quarter}-licao-{number:02d}-[a-z0-9-]+)\.html'
+    slugs = set(re.findall(pattern, catalog + sitemap))
+    if len(slugs) > 1:
+        raise RuntimeError('Identidade editorial duplicada; revisão necessária.')
+    if not slugs:
+        return None
+    slug = slugs.pop()
+    page = remote_text(f'licoes/{slug}.html')
+    title = re.search(r'<h1[^>]*>\s*Lição\s+\d+\s*:\s*(.*?)</h1>', page, re.S)
+    if not title:
+        raise RuntimeError('Publicação anterior incompleta; preservar original.')
+    lesson = LessonSummary(number=number, title=html_text(title.group(1)), year=year, quarter=quarter)
+    if lesson.slug != slug:
+        raise RuntimeError('Slug anterior inconsistente com a identidade editorial.')
+    verify_lesson_publication(lesson)
+    return lesson
