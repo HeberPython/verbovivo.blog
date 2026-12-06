@@ -176,7 +176,7 @@ Responda somente JSON válido, sem markdown, com este formato:
 """.strip()
 
 
-def gemini_json_from_images(message, number: int) -> dict:
+def gemini_json_from_images(message, number: int, *, reserve=None) -> dict:
     if not settings.gemini_api_key:
         raise RuntimeError("GEMINI_API_KEY não está configurada para OCR das lições.")
 
@@ -224,13 +224,17 @@ def gemini_json_from_images(message, number: int) -> dict:
         method="POST",
     )
     from .lesson_api import request_json
-    result = request_json(request)
+    result = request_json(request, reserve=reserve)
     pages = result.get("source_pages", [])
     expected = set(range(1, len(attachments) + 1))
     if (not isinstance(pages, list) or len(pages) != len(attachments)
             or any(not isinstance(page, dict) for page in pages)
             or {page.get("attachment") for page in pages} != expected):
         raise RuntimeError("OCR não confirmou todas as imagens; publicação bloqueada.")
+    printed = [page.get('printed_page') for page in pages]
+    if (any(type(page) is not int for page in printed) or
+            printed != list(range(printed[0], printed[0] + len(printed)))):
+        raise RuntimeError('Ordem ou continuidade das páginas não confirmada; publicação bloqueada.')
     return result
 
 
@@ -837,7 +841,9 @@ def publish_lesson_from_message(message) -> LessonSummary:
     existing = existing_verified_lesson(year, quarter, number)
     if existing is not None:
         return existing
-    raw = gemini_json_from_images(message, number)
+    from .mail import reserve_lesson_api_attempt
+    message_id = (message.headers.get('message-id') or [''])[0]
+    raw = gemini_json_from_images(message, number, reserve=lambda: reserve_lesson_api_attempt(message.uid, message_id))
     lesson = lesson_from_data(raw, number)
     if lesson.number != number:
         raise RuntimeError("Número extraído diverge da mensagem; publicação bloqueada.")

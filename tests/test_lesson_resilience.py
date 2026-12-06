@@ -83,7 +83,7 @@ class LessonResilienceTests(unittest.TestCase):
             attachments.append(SimpleNamespace(filename=name, content_type='image/jpeg', payload=output.getvalue()))
         message = SimpleNamespace(subject='Lição 10', attachments=attachments)
         with patch.object(lessons, 'settings', SimpleNamespace(gemini_api_key='test', gemini_text_model='test')), \
-                patch('automation.editorial_agent.lesson_api.request_json', return_value={'source_pages': [{'attachment': i} for i in range(1, 9)]}) as call:
+                patch('automation.editorial_agent.lesson_api.request_json', return_value={'source_pages': [{'attachment': i, 'printed_page': i} for i in range(1, 9)]}) as call:
             lessons.gemini_json_from_images(message, 10)
             payload = call.call_args.args[0].data
             parts = json.loads(payload)['contents'][0]['parts'][1:]

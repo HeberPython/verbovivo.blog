@@ -4,6 +4,8 @@ import smtplib
 import imaplib
 import ssl
 import time
+import re
+import email
 from email.message import EmailMessage
 from html import escape
 
@@ -15,6 +17,45 @@ from .models import ArticleDraft
 
 
 IMAP_CLOSE_ERRORS = (imaplib.IMAP4.abort, ssl.SSLError, OSError)
+
+
+def reserve_lesson_api_attempt(uid, message_id, maximum=9):
+    """Persist a paid-call budget in the original mailbox, across ephemeral runners.
+
+    The editorial workflow's shared concurrency group serializes reservations.
+    Fail closed when identity, flags or durable readback cannot be verified.
+    BODY.PEEK and +FLAGS do not set Seen. Never reset budgets automatically.
+    """
+    if not message_id:
+        raise RuntimeError('Missing Message-ID; paid call forbidden')
+    client = imaplib.IMAP4_SSL(settings.imap_host, settings.imap_port, timeout=30)
+    try:
+        client.login(settings.imap_user, settings.imap_password)
+        client.select('INBOX')
+        status, rows = client.uid('FETCH', str(uid), '(FLAGS BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])')
+        if status != 'OK':
+            raise RuntimeError('Message reservation read failed')
+        headers = [part[1] for part in rows if isinstance(part, tuple)]
+        if len(headers) != 1 or str(email.message_from_bytes(headers[0]).get('Message-ID', '')).strip() != message_id.strip():
+            raise RuntimeError('Message identity changed; paid call forbidden')
+        flags = b' '.join(part[0] if isinstance(part,tuple) else part for part in rows if part)
+        attempts = [int(value) for value in re.findall(rb'VVLessonCall(\d+)\b', flags)]
+        attempt = max(attempts, default=0) + 1
+        if attempt > maximum:
+            raise RuntimeError('Persistent lesson API budget exhausted; intervention required')
+        keyword = f'VVLessonCall{attempt}'
+        status, _ = client.uid('STORE', str(uid), '+FLAGS', '(' + keyword + ')')
+        if status != 'OK':
+            raise RuntimeError('Paid-call reservation could not be persisted')
+        status, rows = client.uid('FETCH', str(uid), '(FLAGS)')
+        stored = b' '.join(part for part in rows if isinstance(part,bytes))
+        if status != 'OK' or keyword.encode() not in stored:
+            raise RuntimeError('Paid-call reservation readback failed')
+    finally:
+        try:
+            client.logout()
+        except IMAP_CLOSE_ERRORS:
+            pass
 
 
 def _fetch_read_only(host: str, port: int, user: str, password: str, **options):
