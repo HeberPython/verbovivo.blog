@@ -179,18 +179,25 @@ def gemini_json_from_images(message, number: int) -> dict:
         raise RuntimeError("Nenhuma imagem anexada foi encontrada para a lição.")
 
     parts: list[dict] = [{"text": lesson_prompt(number, message.subject or f"Lição {number:02d}")}]
-    for attachment in attachments[:16]:
-        filename = getattr(attachment, "filename", "") or ""
-        content_type = getattr(attachment, "content_type", "") or ""
-        mime_type = content_type or mimetypes.guess_type(filename)[0] or "image/jpeg"
-        parts.append(
-            {
-                "inlineData": {
-                    "mimeType": mime_type,
-                    "data": base64.b64encode(attachment.payload).decode("ascii"),
-                }
-            }
-        )
+    # Keep inline requests below the provider's 20 MB limit, including Base64.
+    from PIL import Image, ImageOps
+
+    if len(attachments) > 16:
+        raise RuntimeError("Mais de 16 imagens; nenhuma página será descartada silenciosamente.")
+    attachments = sorted(attachments, key=lambda item: getattr(item, "filename", ""))
+    for attachment in attachments:
+        with Image.open(BytesIO(attachment.payload)) as source:
+            image = ImageOps.exif_transpose(source).convert("RGB")
+            image.thumbnail((3000, 3000), Image.Resampling.LANCZOS)
+            budget = 12_000_000 // len(attachments)
+            for quality in (92, 85, 75, 65):
+                output = BytesIO()
+                image.save(output, format="JPEG", quality=quality, optimize=True)
+                if output.tell() <= budget:
+                    break
+            else:
+                raise RuntimeError("Imagem excede orçamento seguro de OCR; mensagem preservada.")
+            parts.append({"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(output.getvalue()).decode("ascii")}})
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.gemini_text_model}:generateContent"
     payload = {
@@ -200,9 +207,12 @@ def gemini_json_from_images(message, number: int) -> dict:
             "responseMimeType": "application/json",
         },
     }
+    encoded_payload = json.dumps(payload).encode("utf-8")
+    if len(encoded_payload) > 18_000_000:
+        raise RuntimeError("Requisição OCR excede limite seguro; mensagem preservada.")
     request = urllib.request.Request(
         url,
-        data=json.dumps(payload).encode("utf-8"),
+        data=encoded_payload,
         headers={"Content-Type": "application/json", "x-goog-api-key": settings.gemini_api_key},
         method="POST",
     )
