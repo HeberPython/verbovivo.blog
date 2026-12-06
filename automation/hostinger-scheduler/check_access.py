@@ -4,6 +4,7 @@ from io import BytesIO
 import os
 import ssl
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 import json
 
 
@@ -43,6 +44,9 @@ def main():
 if __name__ == '__main__':
     try:
         main()
+    except HTTPError as error:
+        print(f'GitHub workflow access check failed: HTTP {error.code}. Verify EDITORIAL_DISPATCH_TOKEN validity, repository access and Actions permissions.', flush=True)
+        raise SystemExit(1)
     except Exception as error:
         # Exceptions may include URLs or private data; output only their type.
         print('Access check failed:', type(error).__name__, flush=True)
