@@ -171,7 +171,7 @@ def poll_once(limit: int | None = None) -> None:
             print(f'Article remains unread for retry: {exc}')
         except Exception as exc:
             failed += 1
-            print(f'Message UID {message.uid} remains unread for retry: {type(exc).__name__}: {exc}')
+            print(f'Message UID {message.uid} remains unread for retry: {type(exc).__name__}')
     if failed:
         raise EditorialTextError(f'{failed} article(s) awaiting valid text; not sent for approval.')
 
