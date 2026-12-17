@@ -1,4 +1,6 @@
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -76,6 +78,23 @@ class TextQualityTests(unittest.TestCase):
         image.assert_not_called()
         mail.assert_not_called()
         seen.assert_not_called()
+
+    def test_review_url_only_goes_to_approval_email(self):
+        message = SimpleNamespace(from_='author@example.com', subject='A BOA OBRA', text='original', uid='123')
+        draft = SimpleNamespace(id='draft-report-id', token='synthetic-review-secret')
+        base_url = 'https://review.example.invalid'
+        review_url = f'{base_url}/revisao.php?token={draft.token}'
+        worker = 'automation.editorial_agent.worker'
+        output = StringIO()
+        with patch(f'{worker}.settings', SimpleNamespace(approver_email='approver@example.com', approval_base_url=base_url)), \
+             patch(f'{worker}.request_authorization_if_needed', return_value=True), \
+             patch(f'{worker}.refine_with_openai', return_value=draft), \
+             patch(f'{worker}.generate_cover_image'), patch(f'{worker}.save_draft'), \
+             patch(f'{worker}.upload_review_draft'), patch(f'{worker}.mark_seen'), \
+             patch(f'{worker}.send_review_email') as mail, redirect_stdout(output):
+            self.assertTrue(process_article_message(message))
+        mail.assert_called_once_with('approver@example.com', draft, review_url)
+        self.assertEqual(output.getvalue(), 'Draft created and verified: draft-report-id\n')
 
     def test_failed_message_does_not_block_other_messages(self):
         with patch('automation.editorial_agent.worker.unread_messages', return_value=[1, 2]), \

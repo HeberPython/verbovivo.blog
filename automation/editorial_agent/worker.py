@@ -149,7 +149,7 @@ def process_article_message(message) -> bool:
     review_url = f"{settings.approval_base_url}/revisao.php?token={draft.token}"
     send_review_email(recipient, draft, review_url)
     mark_seen("artigo@verbovivo.blog", message.uid)
-    print(f"Draft created and verified: {draft.id} -> {review_url}")
+    print(f"Draft created and verified: {draft.id}")
     return True
 
 
